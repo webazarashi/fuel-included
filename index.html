@@ -27,9 +27,11 @@
       <div id="bearing"><svg viewBox="0 0 24 24"><path d="m12 1 9 21-9-5-9 5z"/></svg><span></span></div>
       <div id="toast" role="status"></div>
       <div id="best"></div>
+      <div id="trick" role="status"></div>
       <div id="pads" aria-hidden="true">
         <div id="steer"><span>左右にスライド</span><svg viewBox="0 0 130 50"><path d="m22 15-10 10 10 10m86-20 10 10-10 10"/></svg><i></i></div>
         <div id="brake"><span>ブレーキ</span><svg viewBox="0 0 48 48"><path d="m12 19 12 12 12-12"/></svg></div>
+        <div id="jump"><b id="hint">長押しで高く</b><svg viewBox="0 0 48 42"><path d="M9 34h30M24 26V6m-12 12L24 6l12 12"/></svg><span>ジャンプ</span><i></i></div>
         <div id="gas"><span>アクセル</span><svg viewBox="0 0 48 48"><path d="m10 25 14-14 14 14M10 38l14-14 14 14"/></svg></div>
       </div>
       
@@ -40,6 +42,7 @@
         <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor" stroke="none"/><path class="on" d="M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/><path class="off" d="m16 10 5 5m0-5-5 5"/></svg>
       </button>
     </div>
+    <div id="stats" hidden></div>
     <div id="rotate">画面を縦に戻してください</div>
     <div id="message" role="alert" hidden></div>
   </main>

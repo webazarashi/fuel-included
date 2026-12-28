@@ -9,15 +9,17 @@ export class Program {
       const shader = gl.createShader(type)!
       gl.shaderSource(shader, '#version 300 es\nprecision highp float;\nprecision highp int;\n' + source)
       gl.compileShader(shader)
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
-        throw new Error(gl.getShaderInfoLog(shader) || 'シェーダーのコンパイルに失敗しました')
       gl.attachShader(program, shader)
-      gl.deleteShader(shader)
+      return shader
     }
-    attach(gl.VERTEX_SHADER, vert)
-    attach(gl.FRAGMENT_SHADER, frag)
+    const vertex=attach(gl.VERTEX_SHADER, vert)
+    const fragment=attach(gl.FRAGMENT_SHADER, frag)
     gl.linkProgram(program)
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program)!)
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      throw new Error([gl.getProgramInfoLog(program),gl.getShaderInfoLog(vertex),gl.getShaderInfoLog(fragment)].join('\n'))
+    }
+    gl.deleteShader(vertex)
+    gl.deleteShader(fragment)
     this.handle = program
   }
 

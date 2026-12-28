@@ -19,15 +19,19 @@ export class Quality {
   private stable = 0
   get amount() { return .37+this.level*.21 }
 
-  update(dt:number) {
+  ratio(width:number,height:number,dpr:number) {
+    return Math.min(dpr*(.68+.12*this.level),Math.sqrt((330000+this.level*236000)/(width*height)))
+  }
+
+  update(dt:number, jsMs=0) {
     this.far = mix(this.far,distances[this.level],Math.min(1,dt*1.6))
     this.frames++
     this.elapsed += dt
     if (this.elapsed<1) return
     this.fps = Math.round(this.frames/this.elapsed)
     this.frames = this.elapsed = 0
-    if (this.fps<29 && this.level>0) this.level--
-    this.stable = this.fps>=55 ? this.stable+1 : 0
+    if ((this.fps<27 || jsMs>13) && this.level>0) this.level--
+    this.stable = this.fps>=55 && jsMs<8 ? this.stable+1 : 0
     if (this.stable>=5 && this.level<3) {
       this.level++
       this.stable=0
@@ -76,7 +80,8 @@ class Batch {
     this.count=k
   }
 
-  draw(a:Float32Array, quality:number, layers:Layer[], b:Bike, cast:boolean, wires:boolean) {
+  draw(a:Float32Array, quality:number, layers:Layer[], b:Bike, cast:boolean, kind:Kind) {
+    const wires=kind==='wires'
     const gl=this.gl, p=this.poses, v=this.visible
     let k=0
     for (let i=0;i<this.count;i+=6) {
@@ -85,10 +90,22 @@ class Batch {
       const range=p[i+5]*(p[i+5]>1000 ? 1 : .56+.44*quality)
       const limit=cast ? Math.min(128,38+radius) : Math.min(range,a[11])+radius
       if (dx*dx+dz*dz>limit*limit) continue
+      if (!cast && range>1000 && dx*dx+dz*dz<2601) {
+        const h=a[13]-p[i+1]
+        if (kind==='arch' && h<37 && Math.abs(dz)<13 &&
+            ((Math.abs(dx)>11 && Math.abs(dx)<41) || h>24 && Math.abs(dx)<22)) continue
+        if (kind==='spire' && h<122 && (Math.abs(dx)-25)**2+dz*dz<(24-.11*h)**2) continue
+        if (kind==='tower' && h<147 && Math.abs(dx)+Math.abs(dz)<Math.max(2,9-h*.06)) continue
+        if (kind==='wind' && h<70 && dx*dx+dz*dz<9) continue
+      }
       const depth=a[8]*dx+a[10]*dz+a[9]*(p[i+1]-a[13])
       if (!cast && (depth < -radius || Math.abs(a[0]*dx+a[2]*dz)>depth*a[3]+radius*(1+a[3]))) continue
       let y=anchor(layers,b.x,b.z,p[i],p[i+2],p[i+1])
-      if (p[i+5]<150 && dx*dx+dz*dz<2500) y+=b.contacts.lift(p[i],p[i+2])
+      if (p[i+5]<=341 && dx*dx+dz*dz<1024) {
+        const lift=b.contacts.lift(p[i],p[i+2])
+        if (lift<=-1) continue
+        y+=lift<0?lift*p[i+3]*3.5:lift
+      }
       const scale=wires?anchor(layers,b.x,b.z,p[i]+p[i+4],p[i+2]+37,p[i+1]+p[i+3])-y:p[i+3]
       v[k++]=x; v[k++]=y; v[k++]=z; v[k++]=scale; v[k++]=p[i+4]; v[k++]=range
     }
@@ -133,6 +150,8 @@ function shadowMap(gl:GL) {
   gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,tex,0)
   gl.drawBuffers([gl.NONE])
   gl.readBuffer(gl.NONE)
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)
+    throw new Error('影用フレームバッファを作成できません')
   gl.bindFramebuffer(gl.FRAMEBUFFER,null)
   gl.activeTexture(gl.TEXTURE0)
   return fb
@@ -143,6 +162,7 @@ export class Renderer {
   readonly quality = new Quality()
   readonly effects: Effects
   calls = 0
+  readonly shaderMs:number
   private readonly uniform: WebGLBuffer
   private readonly sky: Program
   private readonly land: Program
@@ -160,10 +180,12 @@ export class Renderer {
   private detail=1
 
   constructor(private gl:GL) {
+    const begin=performance.now()
     this.sky=new Program(gl,skyVert,skyFrag)
     this.land=new Program(gl,landVert,landFrag)
     this.object=new Program(gl,objectVert,objectFrag)
     this.cast=new Program(gl,'#define CAST\n'+objectVert,'void main(){}')
+    this.shaderMs=performance.now()-begin
     this.shadows=shadowMap(gl)
     gl.useProgram(this.land.handle)
     gl.uniform1i(this.land.loc('shadows'),1)
@@ -189,10 +211,12 @@ export class Renderer {
     this.batches={} as Record<Kind,Batch>
     for (const k of this.kinds)
       this.batches[k]=new Batch(gl,scenery[k],k==='rock'?7200:k==='yucca'||k==='cactus'?2800:64)
+    const effectsStart=performance.now()
     this.effects=new Effects(gl,(x,z)=>{
       const a=this.camera.data
       return anchor(this.layers,a[16]+a[18],a[17]+a[19],x,z,a[36])
     })
+    this.shaderMs+=performance.now()-effectsStart
     gl.enable(gl.DEPTH_TEST)
     gl.depthFunc(gl.LEQUAL)
     gl.clearColor(.78,.56,.43,1)
@@ -221,21 +245,23 @@ export class Renderer {
   private objects(b:Bike,cast:boolean) {
     const gl=this.gl, program=cast?this.cast:this.object
     gl.useProgram(program.handle)
-    gl.uniform4f(program.loc('ride'),b.yaw,b.pitch,b.lean,b.suspension)
-    gl.uniform2f(program.loc('wheel'),b.wheel,b.steer*.31-b.slide*.44)
+    const stunt=b.stunts
+    const tilt=stunt.wobble*.5*Math.sin(stunt.wobble*24)+1.17*Math.sin(stunt.crash*Math.PI/.49)
+    gl.uniform4f(program.loc('ride'),b.yaw,b.pitch,b.lean+tilt,b.suspension)
+    gl.uniform3f(program.loc('wheel'),b.wheel,b.steer*.31-b.slide*.44,stunt.tuck)
+    gl.uniform4fv(program.loc('spin'),stunt.rotation)
     gl.bindVertexArray(this.bikeVAO)
     gl.drawArrays(gl.TRIANGLES,0,this.bikeCount)
     this.calls++
     for (let i=0;i<this.kinds.length;i++) {
       const kind=this.kinds[i]
-      this.calls+=this.batches[kind].draw(this.camera.data,this.detail,this.layers,b,cast,kind==='wires')
+      this.calls+=this.batches[kind].draw(this.camera.data,this.detail,this.layers,b,cast,kind)
     }
   }
 
-  draw(b:Bike,started:boolean,dt:number,time:number,hour:number) {
+  draw(b:Bike,started:boolean,dt:number,time:number,hour:number,w:number,h:number) {
     const gl=this.gl, canvas=gl.canvas as HTMLCanvasElement, q=this.quality
-    const w=canvas.clientWidth||1,h=canvas.clientHeight||1
-    const ratio=Math.min(devicePixelRatio*(.65+.17*q.level),Math.sqrt((430000+q.level*376000)/(w*h)))
+    const ratio=q.ratio(w,h,devicePixelRatio)
     const width=Math.max(1,Math.round(w*ratio)), height=Math.max(1,Math.round(h*ratio))
     if (canvas.width!==width || canvas.height!==height) {
       canvas.width=width; canvas.height=height

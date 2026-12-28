@@ -217,7 +217,8 @@ layout(location=3) in float part;
 layout(location=4) in vec4 pose;
 layout(location=5) in vec2 prop;
 uniform vec4 ride;
-uniform vec2 wheel;
+uniform vec3 wheel;
+uniform vec4 spin;
 out vec3 albedo;
 out vec3 surfaceNormal;
 out vec3 delta;
@@ -226,10 +227,14 @@ mat2 rotate(float a) {
   float c=cos(a),s=sin(a);
   return mat2(c,s,-s,c);
 }
+vec3 turnBike(vec3 v){
+  return v+2.*cross(spin.xyz,cross(spin.xyz,v)+spin.w*v);
+}
 void main(){
   vec3 p=point, n=normal;
   wire=part==7.?1.:0.;
   if(part>0. && part<6.){
+    wire=-1.;
     if(part<2.5) {
       vec2 axle=vec2(.36,part==1.?-.77:.77);
       p.yz=axle+rotate(wheel.x)*(p.yz-axle);
@@ -244,6 +249,13 @@ void main(){
       p.y+=extent*(.096*sin(time*15.+p.z*12.)+.32*zenith.w);
       p.x+=extent*(.14*sin(time*8.+p.z*4.)-bike.w*.71);
     }
+    if(part==3. || part==5.){
+      float tuck=wheel.z*smoothstep(1.12,1.7,point.y);
+      p.yz+=vec2(-.2,.16)*tuck;
+    }
+    vec3 pivot=vec3(0.,.94,0.);
+    p=pivot+turnBike(p-pivot);
+    n=turnBike(n);
     p.xy=rotate(-ride.z)*p.xy;
     n.xy=rotate(-ride.z)*n.xy;
     p.yz=rotate(-ride.y)*p.yz;
@@ -286,6 +298,11 @@ in vec3 delta;
 flat in float wire;
 out vec4 color;
 void main(){
+  if(wire==0. && dot(delta,delta)<144.){
+    float reach=length(vec3(origin.z,bike.x+1.,origin.w)-eye.xyz);
+    float opacity=smoothstep(reach-.35,reach+1.35,length(delta));
+    if(opacity<1. && opacity<=noiseAt(floor(gl_FragCoord.xy))) discard;
+  }
   if(wire>.5 && length(delta)<16.){
     float fade=smoothstep(5.,16.,length(delta));
     if(fade<=noiseAt(floor(gl_FragCoord.xy))) discard;

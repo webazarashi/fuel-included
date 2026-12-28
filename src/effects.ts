@@ -3,7 +3,7 @@ import { scene } from './shaders'
 import { Trail, type GroundHeight, type Mark } from './trail'
 import { clamp } from './world'
 
-const vert = scene + `
+export const effectVert = scene + `
 layout(location=0) in vec3 point;
 layout(location=1) in vec2 corner;
 layout(location=2) in vec3 tint;
@@ -29,7 +29,7 @@ void main(){
   uv=corner;
   paint=vec4(tint*(.39+.61*day),sizeAlpha.y);
 }`
-const frag = scene + `
+export const effectFrag = scene + `
 in vec2 uv;
 in vec4 paint;
 flat in float kind;
@@ -69,7 +69,7 @@ export class Effects extends Trail {
 
   constructor(private gl:GL,private heightAt:GroundHeight) {
     super()
-    this.program=new Program(gl,vert,frag)
+    this.program=new Program(gl,effectVert,effectFrag)
     this.buffer=gl.createBuffer()!
     this.vao=layout(gl,this.buffer,[3,2,3,4])
     gl.bufferData(gl.ARRAY_BUFFER,this.data.byteLength,gl.DYNAMIC_DRAW)

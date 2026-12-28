@@ -102,3 +102,16 @@ it('stores bests and discoveries separately per world and survives a full store'
   expect(()=>fallback.save()).not.toThrow()
   expect(fallback.jump).toBe(15)
 })
+
+it('treats a stable 30 Hz as healthy and bounds DPR 3 even on tall screens',()=>{
+  const q=new Quality()
+  for(let i=0;i<900;i++) q.update(1/30,3)
+  expect(q.level).toBe(2)
+  for(let i=0;i<240;i++) q.update(1/30,18)
+  expect(q.level).toBe(0)
+  for (const [w,h] of [[360,640],[390,760],[430,932]]) {
+    q.level=3
+    const ratio=q.ratio(w,h,3)
+    expect(Math.round(ratio*w)*Math.round(ratio*h)).toBeLessThan(1040000)
+  }
+})

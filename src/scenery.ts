@@ -129,9 +129,22 @@ export function models() {
 export type Kind = keyof ReturnType<typeof models>
 export type Place = (kind:Kind, x:number, y:number, z:number, size:number, yaw:number, range:number) => void
 
+const steps=[16,5,2.4], ranges=[341,126,58], rockScales=[2.49,.62,.19]
+// The three placement grids move by only a few cells on most updates.
+class PropCache {
+  readonly sample=new Surface()
+  readonly x=new Int32Array(3*4096)
+  readonly z=new Int32Array(3*4096)
+  readonly height=new Float32Array(3*4096)
+  readonly kind=new Array<Kind|null|undefined>(3*4096)
+}
+const caches=new WeakMap<World,PropCache>()
+
 // World positions stay in doubles until the instance batch chooses its local origin.
 export function populate(world: World, cx: number, cz: number, place: Place, nearby=false) {
-  const s = new Surface()
+  let cache=caches.get(world)
+  if (!cache) { cache=new PropCache(); caches.set(world,cache) }
+  const s=cache.sample
   for (const site of sites) {
     if (Math.hypot(site.x-cx,site.z-cz)>(nearby?220:5200)) continue
     if (site.kind === 'wind') {
@@ -151,7 +164,7 @@ export function populate(world: World, cx: number, cz: number, place: Place, nea
     }
   }
   for (let pass=0;pass<3;pass++) {
-    const step = [16,5,2.4][pass], range = [341,126,58][pass]
+    const step = steps[pass], range = ranges[pass]
     const radius=nearby?15:range+32
     const end = Math.ceil((cx+radius)/step), top = Math.ceil((cz+radius)/step)
     for (let i=Math.floor((cx-radius)/step);i<=end;i++) {
@@ -161,12 +174,18 @@ export function populate(world: World, cx: number, cz: number, place: Place, nea
         if (v < .33) continue
         const x = (i+hash(i,j,n+17))*step, z = (j+hash(i,j,n+19))*step
         if ((x-cx)**2+(z-cz)**2 > radius**2) continue
-        const height=world.vertex(x,z,s)
-        if (s.salt>.64 || Math.abs(s.road)<5 || Math.abs(s.trail)<3.3) continue
-        const kind = pass===0 ? (v>.71 || s.stone>.4 ? 'rock' : 'cactus')
-          : pass===1 && v>.62 ? 'yucca' : 'rock'
-        const scale = (.52+hash(i,j,n+1)*.88)*(kind==='rock'?[2.49,.62,.19][pass]:1)
-        place(kind,x,height,z,scale,v*13,range)
+        const k=pass*4096+(i&63)*64+(j&63)
+        if (cache.kind[k]===undefined || cache.x[k]!==i || cache.z[k]!==j) {
+          cache.x[k]=i; cache.z[k]=j
+          cache.height[k]=world.vertex(x,z,s)
+          const empty=s.salt>.64 || Math.abs(s.road)<5 || Math.abs(s.trail)<3.3
+          cache.kind[k]=empty ? null : pass===0 && v<=.71 && s.stone<=.4 ? 'cactus'
+            : pass===1 && v>.62 ? 'yucca' : 'rock'
+        }
+        const kind=cache.kind[k]
+        if (!kind) continue
+        const scale = (.52+hash(i,j,n+1)*.88)*(kind==='rock'?rockScales[pass]:1)
+        place(kind,x,cache.height[k],z,scale,v*13,range)
       }
     }
   }

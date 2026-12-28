@@ -1,9 +1,10 @@
+import { Stunts } from './stunts'
 import { clamp, materials, mix, World, type Ground } from './world'
 import { Contacts } from './contacts'
 
 export const STEP = 1 / 120
 export const wheelBase = 1.54
-export type Controls = { steer: number, gas: number, brake: number }
+export type Controls = { steer: number, gas: number, brake: number, jump?: number, tap?:boolean, flip?: number, roll?:number }
 export const neutral = (): Controls => ({ steer: 0, gas: 0, brake: 0 })
 
 export class FixedClock {
@@ -19,6 +20,7 @@ export class FixedClock {
 }
 
 export class Bike {
+  readonly stunts=new Stunts()
   readonly contacts = new Contacts()
   kicked=false
   elapsedTicks=0
@@ -35,6 +37,8 @@ export class Bike {
   lean = 0
   steer = 0
   slide = 0
+  clearance=0
+  gliding=false
   wheel = 0
   speed = 0
   suspension = 0
@@ -43,11 +47,9 @@ export class Bike {
   landed = 0
   impact = 0
   ground: Ground = 'dirt'
+  private settled=3
   private spring = 0
   private slopeAngle = 0
-  private stuck = 0
-  private deflect = 0
-  private side = 1
   private safeX = 0
   private safeZ = 0
   private safeYaw = 0
@@ -56,13 +58,16 @@ export class Bike {
 
   place(x: number, z: number, yaw = 0) {
     this.contacts.reset()
-    this.elapsedTicks=this.airTicks=this.deflect=0
+    this.stunts.reset()
+    this.elapsedTicks=this.airTicks=this.clearance=0
+    this.gliding=false
+    this.settled=3
     this.kicked=false
     this.x = this.safeX = x
     this.z = this.safeZ = z
     this.yaw = this.safeYaw = yaw
     this.vx = this.vy = this.vz = this.speed = 0
-    this.air = this.distance = this.stuck = this.landed = this.impact = 0
+    this.air = this.distance = this.landed = this.impact = 0
     this.suspension = this.spring = this.steer = this.slide = this.lean = 0
     this.ground = this.world.ground(x, z)
     this.y = this.contact()
@@ -75,26 +80,6 @@ export class Bike {
     this.elapsedTicks=ticks; this.airTicks=air
   }
 
-  private avoidCliff(s:number,c:number) {
-    const reach=4+this.speed*.32
-    const x=this.x+reach*s, z=this.z+reach*c
-    const rise=(this.world.height(x,z)-this.y)/reach
-    const dune=this.ground==='sand' && this.speed>16
-    if (this.deflect<=0 && (rise>(dune ? .86 : .56) || this.pitch>(dune ? .76 : .53))) {
-      const left=this.world.height(x-c*4,z+s*4)
-      const right=this.world.height(x+c*4,z-s*4)
-      this.side=Math.abs(this.steer)>.16?Math.sign(this.steer):right<left?1:-1
-      this.deflect=.54
-    }
-    if (this.deflect<=0) return
-    this.deflect-=STEP
-    const turn=this.side*STEP*(rise>.3 || this.pitch>.28?3.12:1.17)
-    this.yaw+=turn
-    const speed=Math.max(this.speed*(1-STEP*.57),Math.min(8,this.speed+STEP*14))
-    this.vx=Math.sin(this.yaw)*speed
-    this.vz=Math.cos(this.yaw)*speed
-  }
-
   private contact() {
     const dx = Math.sin(this.yaw) * wheelBase / 2, dz = Math.cos(this.yaw) * wheelBase / 2
     const a = this.world.height(this.x - dx, this.z - dz)
@@ -105,7 +90,10 @@ export class Bike {
 
   step(input: Controls) {
     const dt = STEP
-    const { gas, brake } = input
+    const stunt=this.stunts
+    const takeoff=stunt.prepare(this,input,dt)
+    const gas=stunt.crash?0:input.gas, brake=input.brake
+    if (takeoff) this.spring+=2.5
     this.landed = 0
     this.impact = Math.max(0, this.impact - dt * 2.7)
     this.steer = mix(this.steer, input.steer, 11 * dt)
@@ -121,20 +109,22 @@ export class Bike {
     this.yaw += turning * (grounded ? 1 + drift * .58 : .29) * dt
     if (grounded) {
       const slope = Math.sin(this.pitch)
-      const thrust = gas * (14.7 - 4 * clamp(forward / 46)) * (1 - .77 * Math.abs(slope))
+      const uphill=Math.max(0,slope)
+      const thrust=gas*(14.7-4*clamp(forward/46))
+      // Strong low gear on rock faces. Only the component along the throttle is assisted.
+      const grade=22*slope-gas*uphill*(17-12*clamp(forward/40))
       const rolling = Math.min(Math.abs(forward) / dt, 1.15 * mat.drag + Math.abs(forward) * .026
         + forward * forward * .0031 * mat.drag)
-      forward += (thrust - Math.sign(forward) * rolling - 22 * slope) * dt
+      forward += (thrust - Math.sign(forward) * rolling - grade) * dt
       if (!gas && !brake && Math.abs(forward)<.3 && Math.abs(slope)<.25) forward=0
       if (brake) forward = Math.max(gas ? 0 : -6, forward - brake * (forward > 0 ? 21 : 6.5) * dt)
       forward = clamp(forward, -12, 69)
       lateral *= Math.exp(-dt * mat.grip * (1 - .78 * drift))
       this.vx = s * forward + c * lateral
       this.vz = c * forward - s * lateral
-      if (this.speed>1 || gas) this.avoidCliff(s,c)
       this.slide = mix(this.slide, clamp(-lateral / 13, -1, 1), 13 * dt)
     } else {
-      this.pitch = clamp(this.pitch + (.24 * gas - .64 * brake - this.air * .58) * dt, -.98, .9)
+      this.pitch=mix(this.pitch,clamp(this.vy*.022,-.42,.42),dt*4)
     }
     this.speed = Math.hypot(this.vx, this.vz)
     const lean = clamp(turning * this.speed * .039, -.79, .79)
@@ -142,26 +132,41 @@ export class Bike {
     this.wheel += forward * dt / .36
     this.x += this.vx * dt
     this.z += this.vz * dt
-    this.contacts.move(this)
-    this.speed=Math.hypot(this.vx,this.vz)
+    this.kicked=this.contacts.move(this)
     const last = this.y
     const floor = this.contact()
     const rise = (floor - last) / dt
-    const gravity=25
+    const gravity=this.gliding?14:stunt.manual?25:27
     // Release the suspension only if a ballistic arc clears the next stretch of road.
-    let lift=false
-    if (grounded && this.speed>9 && this.vy>rise && this.vy>-2) {
+    let lift=takeoff
+    if (!lift && grounded && this.speed>9 && this.vy>rise) {
       const t=.145
       const next=this.world.height(this.x+this.vx*t,this.z+this.vz*t)
       const gap=floor+this.vy*t-.5*gravity*t*t-next
-      lift=gap>.48 && (this.vy>3.25 || gap>1.08) && this.deflect<=0
+      const edge=floor-next>Math.max(3,this.speed*t*1.05)
+      const crest=gap>(this.ground==='sand'?1.3:.54) && (this.vy>3.25 || gap>1.08) && this.vy>-2
+      if (edge || (crest && this.settled>2.8 && this.slopeAngle<.43)) {
+        const ahead=this.world.height(this.x+this.vx*.45,this.z+this.vz*.45)
+        lift=edge || floor-ahead>2
+        if (lift) this.gliding=floor-ahead>12
+      }
+      if (lift && edge) this.vy=Math.max(this.vy,8)
+    }
+    if (grounded && lift) {
+      stunt.begin()
+      if (takeoff) this.gliding=last-this.world.height(this.x+this.vx*.4,this.z+this.vz*.4)>10
     }
     if (!grounded || lift) {
-      this.vy-=gravity*dt
+      stunt.rotate(this,input,dt,last-floor,gravity)
+      if (last-floor>12) this.gliding=true
+      this.vy=Math.max(-24,this.vy-gravity*dt)
       this.y+=this.vy*dt
     }
     if ((grounded && !lift) || this.y<=floor) {
-      if (!grounded) {
+      this.settled+=dt
+      if (!grounded || lift) {
+        this.settled=0
+        stunt.land(this)
         this.impact = clamp(-this.vy / 15 + this.air * .54)
         if (this.air > .17) this.landed = this.distance
         this.spring -= this.impact * 8.4
@@ -169,6 +174,7 @@ export class Bike {
         this.spring -= clamp(rise - this.vy, 0, 2.5) * .22
       }
       this.vy = grounded ? mix(this.vy,clamp(rise,-25,13),.29) : 0
+      this.gliding=false
       this.y = floor
       this.pitch = this.slopeAngle
       this.air = this.distance = 0
@@ -182,10 +188,11 @@ export class Bike {
       this.distance += this.speed * dt
       this.airTicks++
     }
+    this.clearance=this.y-floor
     this.elapsedTicks++
+    if (grounded && stunt.charge) this.spring-=stunt.charge*37*dt
     this.spring -= (this.suspension * 306 + this.spring * 15) * dt
     this.suspension = clamp(this.suspension + this.spring * dt, -.19, .085)
-    this.stuck = grounded && Math.abs(this.pitch) > .9 && this.speed < 4 ? this.stuck + dt : 0
-    if (this.stuck > .65 || !Number.isFinite(this.x + this.y + this.z + this.yaw)) this.recover()
+    if (!Number.isFinite(this.x + this.y + this.z + this.yaw)) this.recover()
   }
 }

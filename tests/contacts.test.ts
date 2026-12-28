@@ -1,8 +1,7 @@
 import { expect, it } from 'vitest'
-import { Bike, STEP } from '../src/ride'
+import { Bike } from '../src/ride'
 import { World, roadX } from '../src/world'
 import { populate, type Kind } from '../src/scenery'
-import { Camera } from '../src/camera'
 
 const world=new World('sunset')
 const gas={gas:1,steer:0,brake:0}
@@ -20,55 +19,59 @@ it('uses the same local placements as the render batches',()=>{
   expect(local).toEqual(all)
 })
 
-it('deflects off an actual pole, then accelerates away, and can jump over it',()=>{
-  const b=new Bike(world), x=roadX(11)-7.3
-  b.place(x,7)
-  b.vz=b.speed=36
-  for(let i=0;i<18;i++) b.step(gas)
-  expect(b.contacts.last).toBe('pole')
-  expect(b.contacts.hits).toBe(1)
-  expect(Math.abs(b.yaw)).toBeGreaterThan(.25)
-  for (let i=0;i<160;i++) b.step(gas)
-  expect(Math.hypot(b.x-x,b.z-11)).toBeGreaterThan(6)
-  b.place(x,7)
-  b.y+=12; b.air=.3; b.vz=b.speed=43
-  for (let i=0;i<20;i++) b.step(gas)
-  expect(b.contacts.hits).toBe(0)
-})
-
-it('responds to rocks, cacti and loose debris at their generated positions',()=>{
-  const tested=new Set<string>()
+it('passes every prop and structure with exactly the same trajectory as empty terrain',()=>{
+  const samples=new Map<string,number[]>([['pole',[roadX(11)-7.3,11]],['arch',[24,180]],
+    ['wind',[268,395]],['spire',[1535,1400]],['tower',[-1030,407]]])
   populate(world,54,15,(kind,x,_y,z,size)=>{
-    if (kind!=='cactus' && kind!=='rock' && kind!=='yucca') return
-    const small=kind==='yucca'||size<1.08
-    const key=small?'loose '+kind:kind
-    if (tested.has(key) || Math.abs(x-54)>95 || Math.abs(z-15)>55) return
-    const b=new Bike(world)
-    b.place(x,z-.8)
-    b.vz=b.speed=18
-    b.contacts.move(b)
-    if (small && b.kicked && b.contacts.lift(x,z)>0) tested.add(key)
-    if (!small && b.contacts.last===kind && b.contacts.hits>0) tested.add(key)
+    if (!['yucca','rock','cactus'].includes(kind) || Math.hypot(x-54,z-15)>55) return
+    const key=kind==='rock' && size<1.08?'stone':kind
+    if (!samples.has(key)) samples.set(key,[x,z])
   })
-  expect([...tested].sort()).toEqual(['cactus','loose rock','loose yucca','rock'])
+  expect(samples.size).toBe(9)
+  for (const [name,[x,z]] of samples) {
+    for(const speed of [12,65]) {
+      const ride=new Bike(world), control=new Bike(world)
+      control.contacts.move=()=>false
+      for(const b of [ride,control]) {
+        b.place(x,z-3)
+        b.vz=b.speed=speed
+      }
+      for(let i=0;i<130;i++) {
+        ride.step(gas); control.step(gas)
+        if (ride.speed!==control.speed || ride.yaw!==control.yaw || ride.x!==control.x ||
+          ride.z!==control.z || ride.impact!==control.impact || ride.stunts.crash)
+          throw Error(name+' interfered with the bike at tick '+i)
+      }
+      expect(ride.z).toBeGreaterThan(z)
+      if (name==='rock' || name==='cactus') expect(ride.contacts.breaks).toBeGreaterThan(0)
+      if (name==='stone' || name==='yucca') expect(ride.contacts.kicks).toBeGreaterThan(0)
+    }
+  }
 })
 
-it('turns away from a head-on cliff and keeps the chase camera clear',()=>{
-  class Cliff extends World {
-    override height(_x:number,z:number) { return Math.max(0,z-28)*2.5 }
+it('leaves props alone when flying above them',()=>{
+  const bike=new Bike(world)
+  bike.place(54,15)
+  bike.y+=80; bike.air=.1; bike.speed=bike.vz=50
+  for(let i=0;i<100;i++) bike.step(gas)
+  expect(bike.contacts.kicks).toBe(0)
+})
+
+it('reuses overlapping placements and regenerates identical scenery after cache eviction',()=>{
+  class Counting extends World {
+    calls=0
+    override vertex(...args:Parameters<World['vertex']>){ this.calls++; return super.vertex(...args) }
   }
-  const b=new Bike(new Cliff('cliff')), cam=new Camera()
-  cam.reset(b,true)
-  let maxPitch=0, clearance=Infinity
-  for (let i=0;i<5/STEP;i++) {
-    b.step(gas)
-    cam.update(b,.46,true,STEP,i*STEP,16,2000)
-    const a=cam.data
-    clearance=Math.min(clearance,a[13]-b.world.height(a[12]+a[16],a[14]+a[17]))
-    maxPitch=Math.max(maxPitch,Math.abs(a[9]))
+  const counted=new Counting('sunset')
+  function visit(x:number,z:number) {
+    const result:string[]=[]
+    populate(counted,x,z,(...args)=>result.push(args.join('/')))
+    return result
   }
-  expect(clearance).toBeGreaterThan(.6)
-  expect(maxPitch).toBeLessThan(.81)
-  expect(Math.abs(b.yaw)).toBeGreaterThan(.8)
-  expect(b.speed).toBeGreaterThan(6)
+  const start=visit(0,0)
+  const first=counted.calls
+  visit(0,21)
+  expect(counted.calls-first).toBeLessThan(first*.4)
+  visit(8200,-7900)
+  expect(visit(0,0)).toEqual(start)
 })

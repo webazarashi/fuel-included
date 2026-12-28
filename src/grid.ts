@@ -49,6 +49,10 @@ export class Grid {
     const u=(x-this.x)/this.step+RADIUS, v=(z-this.z)/this.step+RADIUS
     const i=Math.floor(u), j=Math.floor(v)
     const a=(bx-this.x)/this.step, b=(bz-this.z)/this.step
+    if (Math.max(Math.abs(u-RADIUS-a),Math.abs(v-RADIUS-b))<=MORPH_START-1) {
+      const data=this.data, k=(j*SIDE+i)*STRIDE, next=k+SIDE*STRIDE
+      return triangle(data[k],data[k+STRIDE],data[next],data[next+STRIDE],u-i,v-j)
+    }
     return triangle(this.morphed(i,j,a,b),this.morphed(i+1,j,a,b),
       this.morphed(i,j+1,a,b),this.morphed(i+1,j+1,a,b),u-i,v-j)
   }

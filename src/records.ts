@@ -4,6 +4,7 @@ import { sites } from './world'
 export class Records {
   speed = 0
   jump = 0
+  combo = 0
   found = 0
   private dirty = false
   private readonly key: string
@@ -13,11 +14,16 @@ export class Records {
       const data=JSON.parse(localStorage.getItem(this.key) || '{}')
       if (Number.isFinite(data.speed)) this.speed=data.speed
       if (Number.isFinite(data.jump)) this.jump=data.jump
+      if (Number.isInteger(data.combo)) this.combo=data.combo
       if (Number.isInteger(data.found)) this.found=data.found
     } catch { /* Storage can be disabled in WebViews. */ }
   }
 
   update(b:Bike,notify:(msg:string)=>void) {
+    if (b.stunts.chain>this.combo) {
+      this.combo=b.stunts.chain
+      this.dirty=true
+    }
     if (b.speed*3.6 > this.speed) {
       this.speed=b.speed*3.6
       this.dirty=true
@@ -40,8 +46,8 @@ export class Records {
     if (!this.dirty) return
     this.dirty=false
     try {
-      const {speed,jump,found}=this
-      localStorage.setItem(this.key,JSON.stringify({speed,jump,found}))
+      const {speed,jump,found,combo}=this
+      localStorage.setItem(this.key,JSON.stringify({speed,jump,found,combo}))
     } catch { /* Continue with in-memory records. */ }
   }
 }

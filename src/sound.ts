@@ -3,6 +3,8 @@ import { clamp, materials } from './world'
 
 class Engine {
   readonly ctx = new AudioContext()
+  private breaks=0
+  private crack=0
   private readonly motor = this.ctx.createOscillator()
   private readonly throttle = this.ctx.createGain()
   private readonly wind = this.ctx.createGain()
@@ -37,15 +39,20 @@ class Engine {
 
   update(b:Bike,gas:number) {
     const t=this.ctx.currentTime, speed=clamp(b.speed/58), mat=materials[b.ground]
+    if (this.breaks<b.contacts.breaks) this.crack=t+.105
+    this.breaks=b.contacts.breaks
+    const cut=Math.max(0,this.crack-t)
+    const lift=b.stunts.manual?clamp(1-b.air*5):0
+    const spin=b.stunts.tuck*(.7+.3*Math.cos(b.stunts.angle*2))
     const gear=Math.min(4,Math.floor(b.speed/11))
     const rpm=24+speed*62+gas*14+(b.speed-gear*11)*3.25+(b.air>0?gas*25:0)
-    this.motor.frequency.setTargetAtTime(rpm+1.1*Math.sin(t*25),t,.072)
+    this.motor.frequency.setTargetAtTime(rpm+44*lift+26*b.stunts.boost+1.1*Math.sin(t*25),t,.072)
     this.tone.frequency.setTargetAtTime(285+speed*490+gas*330,t,.08)
     this.throttle.gain.setTargetAtTime(.113+gas*.072+speed*.042,t,.065)
-    this.air.frequency.setTargetAtTime(430+speed*1320,t,.19)
-    this.wind.gain.setTargetAtTime(speed*speed*.44,t,.12)
-    this.gravel.frequency.setTargetAtTime(140+mat.rumble*690+Math.abs(b.slide)*810,t,.06)
-    this.tires.gain.setTargetAtTime(b.air ? 0 : speed*mat.rumble*.29+Math.abs(b.slide)*.15+b.impact*.55,t,.032)
+    this.air.frequency.setTargetAtTime(430+speed*1320+spin*1980+lift*1510,t,.19)
+    this.wind.gain.setTargetAtTime(speed*speed*.44+spin*.32+lift*.36,t,.055)
+    this.gravel.frequency.setTargetAtTime(140+cut*17000+mat.rumble*690+Math.abs(b.slide)*810,t,.06)
+    this.tires.gain.setTargetAtTime(b.air ? 0 : speed*mat.rumble*.29+Math.abs(b.slide)*.15+b.impact*.55+cut*3+b.stunts.boost*.27,t,.032)
   }
 }
 

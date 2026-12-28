@@ -171,9 +171,9 @@ export class Trail {
     const amount=clamp((.49+.53*density)*(.5+speed*.43+slip*.39+b.impact*.37)*(1.22-.11*quality))
     // Emit by wheel travel. Part of the velocity is inherited briefly by the plume.
     this.stride+=STEP*b.speed*(1.8+slip*.8)*(.45+quality*.55)*Math.sqrt(density)*(b.ground==='sand'?1.14:1)
-    if (!this.section || this.stride>=1 || landing) {
+    if (!this.section || this.stride>=1 || landing || b.kicked) {
       this.stride%=1
-      const pairs=landing?1+Math.ceil(b.impact*4*quality):1
+      const pairs=landing?1+Math.ceil(b.impact*(b.stunts.boost?7:4)*quality):b.kicked?3:1
       for (let i=0;i<pairs;i++) {
         this.puff(b,-1,amount,false)
         this.puff(b,1,amount,false)
