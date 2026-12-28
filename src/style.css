@@ -29,7 +29,9 @@ h1 {
   transform: skew(-12deg) rotate(-4deg);
   filter: drop-shadow(0 3px #da401b) drop-shadow(0 3px #45211e);
 }
-h1 svg { width: 100%; display: block }
+h1 { text-align: center; line-height: .95; font-size: min(21vw, 12dvh, 112px) }
+h1 strong { display:block; letter-spacing: -.045em; font-weight: 900 }
+h1 span { display:block; font-size: .43em; margin-left: 1.8em; letter-spacing: .025em }
 #start {
   position: absolute;
   bottom: calc(var(--bottom) + 8dvh);

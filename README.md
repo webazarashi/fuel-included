@@ -1,6 +1,6 @@
-# 荒野ライダー
+# FUEL included
 
-[公開版を縦画面で開く](https://kouya-rider.proto-jp.workers.dev/)
+[公開版を縦画面で開く](https://fuel-included.proto-jp.workers.dev/)
 
 赤い岩の門から、砂丘、涸れ川、台地、塩湖へ。バイクで好きな方角に走る、縦画面専用の WebGL 2 ゲームです。横向きにすると走行と音を止め、縦に戻すと再開します。PC でも縦長のウィンドウで開いてください。コース制限やゴールはありません。原点から各方向に 8 km を超えても地形を生成し続けます。
 
@@ -38,7 +38,7 @@ Node.js と pnpm を使います。依存関係を導入済みなら、そのま
 
 ## 公開手順
 
-Cloudflare の `prototyping` アカウントで Worker `kouya-rider` を更新します。公開先は https://kouya-rider.proto-jp.workers.dev/ です。`cf` で認証した環境で以下を順に実行します。
+Cloudflare の `prototyping` アカウントで Worker `fuel-included` を更新します。公開先は https://fuel-included.proto-jp.workers.dev/ です。`cf` で認証した環境で以下を順に実行します。
 
 1. `pnpm run typecheck` と `pnpm run test` を通し、`pnpm run build` で `dist/` を作ります。
 2. `pnpm exec cf deploy --dry-run ./dist` で対象を確認します。`dist/` には `index.html`、ハッシュ付き JS・CSS、設定用の `_headers` だけを含めます。
@@ -46,7 +46,7 @@ Cloudflare の `prototyping` アカウントで Worker `kouya-rider` を更新�
 
 ## LINE ミニアプリとして開く
 
-1. [LINE Developers コンソール](https://developers.line.biz/console/) で LINE ミニアプリチャネルを作成し、［ウェブアプリ設定］で対象環境のエンドポイント URL に `https://kouya-rider.proto-jp.workers.dev/` を設定します。
+1. [LINE Developers コンソール](https://developers.line.biz/console/) で LINE ミニアプリチャネルを作成し、［ウェブアプリ設定］で対象環境のエンドポイント URL に `https://fuel-included.proto-jp.workers.dev/` を設定します。
 2. `.env.example` を `.env.local` にコピーし、同じ環境の LIFF ID を `VITE_LIFF_ID` に設定します。秘密鍵は入れません。[開発・審査・本番で ID が異なります](https://developers.line.biz/ja/docs/line-mini-app/discover/console-guide/)。
 3. 上の公開手順で再ビルド・再配備し、対象環境の LIFF URL（`https://miniapp.line.me/{LIFF_ID}`）を LINE で開きます。このビルドが使える ID は一度に 1 つです。
 
@@ -104,3 +104,5 @@ if (ext) {
 ## 参考資料
 
 Matsynth（現 MapSynth、MPL-2.0）の README と `terrain_micro.wgsl`、`earth.wgsl`、`tools.wgsl`、`horizon_*.wgsl` は、素材を数式から組み立て、近距離に細部の計算を絞る発想の参考にしました。コードの移植はなく、地形とシェーダーは独自実装です。「風渡り」は軽量な配信とモバイルでの画面構成の参考に留め、コード、素材、文言を転用していません。
+
+旧 URL の Worker `kouya-rider` は `legacy/static/_redirects` だけを配信し、パスとクエリを保って新 URL に 301 転送します。通常の公開では更新しません。
