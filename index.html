@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+  <meta name="theme-color" content="#232634">
+  <title>荒野ライダー</title>
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <canvas id="view" aria-label="バイクで荒野を自由に走るゲーム"></canvas>
+  <main id="overlay">
+    <div id="opening">
+      <h1 aria-label="荒野ライダー">
+        <svg viewBox="-5 -2 340 65" role="img" aria-hidden="true" fill="currentColor">
+          <path d="M1 7h57v7H1zM13 2h9v16h-9zm24 0h9v16h-9zM2 21h23v-5h9v5h23v7H15v4h41v7H12q-6 0-6-6v-5H2zM10 42h10Q19 55 4 62l-5-7q10-5 11-13zm15 0h9v18h-9zm15 0h9v10h4v-5l7 2q0 11-7 11h-7q-6 0-6-6z"/>
+          <path fill-rule="evenodd" d="M64 5h29v31H82v4h11v7H82v4l12-1v7l-32 4v-8l12-1v-5H64v-7h10v-4H64zm7 7v5h4v-5zm11 0v5h4v-5zM71 24v5h4v-5zm11 0v5h4v-5zM96 5h24v7l-9 11 2 2h9l-4 18h-8l2-11h-4v22q0 7-7 7h-7l-2-8h7V32h-5v-7h9l-8-8 6-4 4 4 4-5H96z"/>
+          <path d="M132 7h43v10h-43zm-4 16h50q-2 32-37 38l-5-10q23-4 28-18h-36zM181 31q31-9 43-27l10 6q-7 10-19 18v32h-12V35q-8 4-19 7z"/>
+          <path d="M250 4l12 2-3 7h16l-2-8h6l4 11h-1q-5 35-38 46l-6-9q12-4 20-11l-12-8 7-8 13 8 5-11h-18q-6 8-13 13l-7-8q11-7 17-24zm32-1h7l4 12h-7z"/>
+          <path d="M289 27h44v12h-44z"/>
+        </svg>
+      </h1>
+      <button id="start">タップで走る<svg viewBox="0 0 28 24"><path d="m3 3 8 9-8 9m12-18 8 9-8 9"/></svg></button>
+    </div>
+    <div id="hud">
+      <div id="speed"><strong id="kmh">0</strong> km/h<div><i id="rev"></i></div></div>
+      <div id="bearing"><svg viewBox="0 0 24 24"><path d="m12 1 9 21-9-5-9 5z"/></svg><span></span></div>
+      <div id="toast" role="status"></div>
+      <div id="best"></div>
+      <div id="pads" aria-hidden="true">
+        <div id="steer"><span>左右にスライド</span><svg viewBox="0 0 130 50"><path d="m22 15-10 10 10 10m86-20 10 10-10 10"/></svg><i></i></div>
+        <div id="brake"><span>ブレーキ</span><svg viewBox="0 0 48 48"><path d="m12 19 12 12 12-12"/></svg></div>
+        <div id="gas"><span>アクセル</span><svg viewBox="0 0 48 48"><path d="m10 25 14-14 14 14M10 38l14-14 14 14"/></svg></div>
+      </div>
+      
+    </div>
+    <div id="tools">
+      <button id="recover" aria-label="走りやすい位置に戻る"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 2 8M4 4v6h6"/></svg></button>
+      <button id="sound" aria-label="消音" aria-pressed="false">
+        <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor" stroke="none"/><path class="on" d="M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/><path class="off" d="m16 10 5 5m0-5-5 5"/></svg>
+      </button>
+    </div>
+    <div id="rotate">画面を縦に戻してください</div>
+    <div id="message" role="alert" hidden></div>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

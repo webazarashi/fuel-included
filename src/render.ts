@@ -1,0 +1,278 @@
+import { Camera } from './camera'
+import { ANCHOR_LIMIT, Grid, indices } from './grid'
+import { Effects } from './effects'
+import { type GL, layout, Program } from './gl'
+import { type Mesh } from './mesh'
+import { motorcycle } from './model'
+import { type Bike } from './ride'
+import { type Kind, models, populate } from './scenery'
+import { landFrag, landVert, objectFrag, objectVert, skyFrag, skyVert } from './shaders'
+import { hash, mix } from './world'
+
+const distances = [1410,2200,3020,3700]
+export class Quality {
+  level = 2
+  far = distances[this.level]
+  fps = 0
+  private frames = 0
+  private elapsed = 0
+  private stable = 0
+  get amount() { return .37+this.level*.21 }
+
+  update(dt:number) {
+    this.far = mix(this.far,distances[this.level],Math.min(1,dt*1.6))
+    this.frames++
+    this.elapsed += dt
+    if (this.elapsed<1) return
+    this.fps = Math.round(this.frames/this.elapsed)
+    this.frames = this.elapsed = 0
+    if (this.fps<29 && this.level>0) this.level--
+    this.stable = this.fps>=55 ? this.stable+1 : 0
+    if (this.stable>=5 && this.level<3) {
+      this.level++
+      this.stable=0
+    }
+  }
+}
+
+type Layer = { grid:Grid, vao:WebGLVertexArrayObject, buffer:WebGLBuffer }
+
+function anchor(layers: Layer[], bx:number, bz:number, x:number, z:number, fallback:number) {
+  const distance=Math.max(Math.abs(bx-x),Math.abs(bz-z))
+  let i=0
+  while (i<layers.length && distance>=layers[i].grid.step*ANCHOR_LIMIT) i++
+  return layers[i]?.grid.anchor(x,z,bx,bz) ?? fallback
+}
+
+class Batch {
+  private readonly vao: WebGLVertexArrayObject
+  private readonly buffer: WebGLBuffer
+  private readonly size: number
+  private readonly poses: Float64Array
+  private readonly visible: Float32Array
+  count = 0
+
+  constructor(private gl:GL, model: Mesh, capacity:number) {
+    this.vao=layout(gl,gl.createBuffer()!,[3,3,3,1])
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(model.vertices),gl.STATIC_DRAW)
+    this.size=model.vertices.length/10
+    this.poses=new Float64Array(capacity*6)
+    this.visible=new Float32Array(capacity*6)
+    this.buffer=gl.createBuffer()!
+    gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer)
+    gl.bufferData(gl.ARRAY_BUFFER,this.visible.byteLength,gl.DYNAMIC_DRAW)
+    for (let i=4;i<6;i++) {
+      gl.enableVertexAttribArray(i)
+      gl.vertexAttribPointer(i,i===4?4:2,gl.FLOAT,false,24,(i-4)*16)
+      gl.vertexAttribDivisor(i,1)
+    }
+  }
+
+  add(x:number,y:number,z:number,scale:number,yaw:number,range:number) {
+    const p=this.poses
+    let k=this.count
+    if (k>=p.length) return
+    p[k++]=x; p[k++]=y; p[k++]=z; p[k++]=scale; p[k++]=yaw; p[k++]=range
+    this.count=k
+  }
+
+  draw(a:Float32Array, quality:number, layers:Layer[], b:Bike, cast:boolean, wires:boolean) {
+    const gl=this.gl, p=this.poses, v=this.visible
+    let k=0
+    for (let i=0;i<this.count;i+=6) {
+      const x=p[i]-a[16], z=p[i+2]-a[17], dx=x-a[12], dz=z-a[14]
+      const radius=p[i+5]>1000?170:p[i+5]>360?48:7
+      const range=p[i+5]*(p[i+5]>1000 ? 1 : .56+.44*quality)
+      const limit=cast ? Math.min(128,38+radius) : Math.min(range,a[11])+radius
+      if (dx*dx+dz*dz>limit*limit) continue
+      const depth=a[8]*dx+a[10]*dz+a[9]*(p[i+1]-a[13])
+      if (!cast && (depth < -radius || Math.abs(a[0]*dx+a[2]*dz)>depth*a[3]+radius*(1+a[3]))) continue
+      let y=anchor(layers,b.x,b.z,p[i],p[i+2],p[i+1])
+      if (p[i+5]<150 && dx*dx+dz*dz<2500) y+=b.contacts.lift(p[i],p[i+2])
+      const scale=wires?anchor(layers,b.x,b.z,p[i]+p[i+4],p[i+2]+37,p[i+1]+p[i+3])-y:p[i+3]
+      v[k++]=x; v[k++]=y; v[k++]=z; v[k++]=scale; v[k++]=p[i+4]; v[k++]=range
+    }
+    if (!k) return 0
+    gl.bindVertexArray(this.vao)
+    gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer)
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,v,0,k)
+    gl.drawArraysInstanced(gl.TRIANGLES,0,this.size,k/6)
+    return 1
+  }
+}
+
+function elementBuffer(gl:GL,data:Uint16Array) {
+  const buffer=gl.createBuffer()!
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,buffer)
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,data,gl.STATIC_DRAW)
+  return {buffer,count:data.length}
+}
+
+function noiseMap(gl:GL) {
+  const bytes=new Uint8Array(256*256*2)
+  for (let i=0;i<bytes.length;i++) bytes[i]=hash(i,87,513)*256
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RG8,256,256,0,gl.RG,gl.UNSIGNED_BYTE,bytes)
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
+}
+
+const shadowSize=768
+function shadowMap(gl:GL) {
+  const fb=gl.createFramebuffer()!
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fb)
+  gl.activeTexture(gl.TEXTURE1)
+  const tex=gl.createTexture()!
+  gl.bindTexture(gl.TEXTURE_2D,tex)
+  gl.texStorage2D(gl.TEXTURE_2D,1,gl.DEPTH_COMPONENT16,shadowSize,shadowSize)
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE)
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,tex,0)
+  gl.drawBuffers([gl.NONE])
+  gl.readBuffer(gl.NONE)
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null)
+  gl.activeTexture(gl.TEXTURE0)
+  return fb
+}
+
+export class Renderer {
+  readonly camera = new Camera()
+  readonly quality = new Quality()
+  readonly effects: Effects
+  calls = 0
+  private readonly uniform: WebGLBuffer
+  private readonly sky: Program
+  private readonly land: Program
+  private readonly object: Program
+  private readonly cast: Program
+  private readonly shadows: WebGLFramebuffer
+  private readonly layers
+  private readonly meshes
+  private readonly batches:Record<Kind,Batch>
+  private readonly kinds: Kind[]
+  private readonly bikeVAO:WebGLVertexArrayObject
+  private readonly bikeCount:number
+  private lastX=Infinity
+  private lastZ=Infinity
+  private detail=1
+
+  constructor(private gl:GL) {
+    this.sky=new Program(gl,skyVert,skyFrag)
+    this.land=new Program(gl,landVert,landFrag)
+    this.object=new Program(gl,objectVert,objectFrag)
+    this.cast=new Program(gl,'#define CAST\n'+objectVert,'void main(){}')
+    this.shadows=shadowMap(gl)
+    gl.useProgram(this.land.handle)
+    gl.uniform1i(this.land.loc('shadows'),1)
+    this.uniform=gl.createBuffer()!
+    gl.bindBuffer(gl.UNIFORM_BUFFER,this.uniform)
+    gl.bufferData(gl.UNIFORM_BUFFER,this.camera.data.byteLength,gl.DYNAMIC_DRAW)
+    gl.bindBufferBase(gl.UNIFORM_BUFFER,0,this.uniform)
+    noiseMap(gl)
+    gl.bindVertexArray(null)
+    this.meshes=[indices(),indices(0,0),indices(1,0),indices(0,1),indices(1,1)].map(a=>elementBuffer(gl,a))
+    this.layers=Array.from({length:8},(_,i)=>{
+      const grid=new Grid(1<<i), buffer=gl.createBuffer()!
+      const vao=layout(gl,buffer,[4,4,3])
+      gl.bufferData(gl.ARRAY_BUFFER,grid.data.byteLength,gl.DYNAMIC_DRAW)
+      return {grid,buffer,vao}
+    })
+    const bike=motorcycle()
+    this.bikeVAO=layout(gl,gl.createBuffer()!,[3,3,3,1])
+    this.bikeCount=bike.vertices.length/10
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(bike.vertices),gl.STATIC_DRAW)
+    const scenery=models()
+    this.kinds=Object.keys(scenery) as Kind[]
+    this.batches={} as Record<Kind,Batch>
+    for (const k of this.kinds)
+      this.batches[k]=new Batch(gl,scenery[k],k==='rock'?7200:k==='yucca'||k==='cactus'?2800:64)
+    this.effects=new Effects(gl,(x,z)=>{
+      const a=this.camera.data
+      return anchor(this.layers,a[16]+a[18],a[17]+a[19],x,z,a[36])
+    })
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthFunc(gl.LEQUAL)
+    gl.clearColor(.78,.56,.43,1)
+  }
+
+  private place = (k:Kind,x:number,y:number,z:number,s:number,r:number,f:number) =>
+    this.batches[k].add(x,y,z,s,r,f)
+
+  private ground() {
+    const gl=this.gl, a=this.camera.data, l=this.land.loc('grid')
+    gl.useProgram(this.land.handle)
+    for (let i=0;i<this.layers.length;i++) {
+      const {grid,vao}=this.layers[i], d=grid.step
+      if (i && d*15>this.quality.far+10) break
+      const inner=this.layers[i-1]?.grid
+      const cut=inner?1+(inner.x-grid.x)/d+2*(inner.z-grid.z)/d:0
+      const mesh=this.meshes[cut]
+      gl.uniform3f(l,grid.x-a[16],grid.z-a[17],d)
+      gl.bindVertexArray(vao)
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,mesh.buffer)
+      gl.drawElements(gl.TRIANGLES,mesh.count,gl.UNSIGNED_SHORT,0)
+      this.calls++
+    }
+  }
+
+  private objects(b:Bike,cast:boolean) {
+    const gl=this.gl, program=cast?this.cast:this.object
+    gl.useProgram(program.handle)
+    gl.uniform4f(program.loc('ride'),b.yaw,b.pitch,b.lean,b.suspension)
+    gl.uniform2f(program.loc('wheel'),b.wheel,b.steer*.31-b.slide*.44)
+    gl.bindVertexArray(this.bikeVAO)
+    gl.drawArrays(gl.TRIANGLES,0,this.bikeCount)
+    this.calls++
+    for (let i=0;i<this.kinds.length;i++) {
+      const kind=this.kinds[i]
+      this.calls+=this.batches[kind].draw(this.camera.data,this.detail,this.layers,b,cast,kind==='wires')
+    }
+  }
+
+  draw(b:Bike,started:boolean,dt:number,time:number,hour:number) {
+    const gl=this.gl, canvas=gl.canvas as HTMLCanvasElement, q=this.quality
+    const w=canvas.clientWidth||1,h=canvas.clientHeight||1
+    const ratio=Math.min(devicePixelRatio*(.65+.17*q.level),Math.sqrt((430000+q.level*376000)/(w*h)))
+    const width=Math.max(1,Math.round(w*ratio)), height=Math.max(1,Math.round(h*ratio))
+    if (canvas.width!==width || canvas.height!==height) {
+      canvas.width=width; canvas.height=height
+    }
+    this.camera.update(b,w/h,started,dt,time,hour,q.far)
+    const a=this.camera.data
+    gl.bindBuffer(gl.UNIFORM_BUFFER,this.uniform)
+    gl.bufferSubData(gl.UNIFORM_BUFFER,0,a)
+    this.calls=0
+    for (let i=0;i<this.layers.length;i++) {
+      const {grid,buffer}=this.layers[i]
+      if (grid.update(b.world,b.x,b.z)) {
+        gl.bindBuffer(gl.ARRAY_BUFFER,buffer)
+        gl.bufferSubData(gl.ARRAY_BUFFER,0,grid.data)
+      }
+    }
+    if (Math.abs(this.lastX-b.x)>21 || Math.abs(this.lastZ-b.z)>21) {
+      this.lastX=b.x; this.lastZ=b.z
+      for (const k of this.kinds) this.batches[k].count=0
+      populate(b.world,b.x,b.z,this.place)
+    }
+    this.detail=mix(this.detail,q.amount,Math.min(dt,1))
+    if (a[23]>.02) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER,this.shadows)
+      gl.viewport(0,0,shadowSize,shadowSize)
+      gl.clear(gl.DEPTH_BUFFER_BIT)
+      this.objects(b,true)
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null)
+    }
+    gl.viewport(0,0,width,height)
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
+    this.ground()
+    this.objects(b,false)
+    gl.bindVertexArray(null)
+    gl.useProgram(this.sky.handle)
+    gl.drawArrays(gl.TRIANGLES,0,3)
+    this.calls++
+    this.calls+=this.effects.draw(a)
+  }
+}
