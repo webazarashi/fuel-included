@@ -77,6 +77,8 @@ beforeEach(async()=>{
   now=0
   win=Object.assign(new ElementStub('window'),{visualViewport:viewport=Object.assign(new EventTarget(),{height:640})})
   doc=Object.assign(new EventTarget(),{hidden:false,querySelector:el,body:el('body'),documentElement:el('html')})
+  Object.assign(doc,{fullscreenEnabled:true,exitFullscreen:vi.fn()})
+  Object.assign(el('html'),{requestFullscreen:vi.fn()})
   landscape=Object.assign(new EventTarget(),{matches:false})
   vi.stubGlobal('window',win)
   vi.stubGlobal('document',doc)
@@ -90,7 +92,7 @@ beforeEach(async()=>{
   vi.stubGlobal('cancelAnimationFrame',()=>{tick=undefined})
   await import('../src/main')
   game=win.__game!
-  pointer('down',1,317,580)
+  emit(win,'pointerdown',{pointerId:1,pointerType:'touch',clientX:317,clientY:580,button:0})
   frames(6)
 })
 afterEach(()=>vi.unstubAllGlobals())
@@ -215,5 +217,37 @@ it('keeps the record, discovery, trick and diagnostics on separate rows inside s
   for(let i=1;i<4;i++) expect(offsets[i]).toBeGreaterThan(offsets[i-1]+heights[i-1])
   for(const edge of ['top','bottom','left','right']) expect(styles).toContain('env(safe-area-inset-'+edge+')')
   expect(styles).toContain('inset:0 var(--right) var(--bottom) var(--left)')
+  persistent()
+})
+
+it('tracks fractional visual viewport size and offsets after a scroll and a page restore',()=>{
+  const set=el('html').style.setProperty
+  Object.assign(viewport,{width:354.5,height:518.75,offsetLeft:3,offsetTop:27.25})
+  emit(viewport,'scroll')
+  expect(set).toHaveBeenCalledWith('--x','3px')
+  expect(set).toHaveBeenCalledWith('--y','27.25px')
+  expect(set).toHaveBeenCalledWith('--width','354.5px')
+  expect(set).toHaveBeenCalledWith('--view','518.75px')
+  emit(win,'pagehide')
+  Object.assign(viewport,{width:360,height:610,offsetLeft:0,offsetTop:0})
+  emit(win,'pageshow')
+  frames(2)
+  expect(set).toHaveBeenCalledWith('--y','0px')
+  expect(set).toHaveBeenLastCalledWith('--view','610px')
+  persistent()
+})
+
+it('starts immediately and requests fullscreen only on release of the first touch',()=>{
+  const request=(el('html') as unknown as HTMLElement).requestFullscreen
+  expect(game.controls.gas).toBe(1)
+  pointer('down',2,320,504)
+  pointer('up',2,320,504)
+  expect(request).not.toHaveBeenCalled()
+  pointer('up',1,317,580)
+  expect(request).toHaveBeenCalledWith({navigationUI:'hide'})
+  emit(doc,'fullscreenchange')
+  pointer('down',3,317,580)
+  pointer('up',3,317,580)
+  expect(request).toHaveBeenCalledOnce()
   persistent()
 })

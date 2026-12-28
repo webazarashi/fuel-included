@@ -23,6 +23,8 @@ export class Upgrade {
   private frames=0
   private slow=0
 
+  constructor(private requestStill?:()=>void) {}
+
   get active() {return this.phase==='active'}
   get name() {return this.active?'WebGPU':'WebGL2'}
 
@@ -71,6 +73,7 @@ export class Upgrade {
         // A hidden or landscape page won't request a frame until it resumes.
         clearTimeout(this.timer)
         this.phase='trial'
+        this.requestStill?.()
       }
     } catch { this.fail(stage) }
   }
@@ -107,6 +110,7 @@ export class Upgrade {
       if (!this.stopped()) {
         clearTimeout(this.timer)
         this.phase='ready'
+        this.requestStill?.()
       }
     } catch { this.fail('FRAME') }
   }

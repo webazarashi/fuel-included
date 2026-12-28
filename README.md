@@ -41,7 +41,7 @@ Node.js と pnpm を使います。依存関係を導入済みなら、そのま
 Cloudflare の `prototyping` アカウントで Worker `fuel-included` を更新します。公開先は https://fuel-included.proto-jp.workers.dev/ です。`cf` で認証した環境で以下を順に実行します。
 
 1. `pnpm run typecheck` と `pnpm run test` を通し、`pnpm run build` で `dist/` を作ります。
-2. ローカルで下記の両描画方式と復帰を検査してから、`pnpm exec cf deploy --dry-run ./dist` で対象を確認します。`dist/` には `index.html`、ハッシュ付き JS（WebGPU 用の別チャンクを含む）・CSS、`licenses/`、設定用の `_headers` だけを含めます。
+2. ローカルで下記の両描画方式と復帰を検査してから、`pnpm exec cf deploy --dry-run ./dist` で対象を確認します。`dist/` には `index.html`、ハッシュ付き JS（WebGPU 用の別チャンクを含む）・CSS、manifest、アイコン、`licenses/`、設定用の `_headers` だけを含めます。
 3. `pnpm run deploy` で確認済みの `dist/` を静的配信します。HTML は毎回再検証し、`/assets/` 以下は 1 年間キャッシュします。
 
 旧 URL の Worker `kouya-rider` は `legacy/static/_redirects` だけを配信し、パスとクエリを保って新 URL に 301 転送します。通常の公開では更新しません。
@@ -53,6 +53,15 @@ Cloudflare の `prototyping` アカウントで Worker `fuel-included` を更新
 3. 上の公開手順で再ビルド・再配備し、対象環境の LIFF URL（`https://miniapp.line.me/{LIFF_ID}`）を LINE で開きます。このビルドが使える ID は一度に 1 つです。
 
 ID がある場合だけ起動時に `@line/liff` を動的に読み込みます。描画は初期化を待ちません。外部ブラウザでの自動ログインを無効にし、アプリからログインやプロフィール取得を呼び出しません。初期化に失敗しても走行を続けられます。
+
+## 全画面とホーム画面
+
+描画は表示可能な領域の端まで広げ、文字と操作は安全領域の内側に置きます。[Android Chrome など](https://web.dev/articles/fullscreen)で Fullscreen API が使える場合、最初のプレイ操作で 1 回だけ全画面を要求します。[ナビゲーションの非表示はブラウザへの希望](https://fullscreen.spec.whatwg.org/#dom-element-requestfullscreen)です。拒否された場合も走行でき、手動で抜けたあとは右上の全画面ボタンで再開できます。
+
+- **iPhone Safari** では通常のゲーム要素の全画面化を前提にできません。[WebKit の正式対応の案内](https://webkit.org/blog/13966/)は macOS と iPadOS が対象で、[iPhone の対応課題](https://bugs.webkit.org/show_bug.cgi?id=206854)は未解決です。API がなければ Safari の表示領域を使います。
+- **ホーム画面** では対応環境で縦向きの fullscreen、次に standalone を指定します。iOS 26 では[「Web アプリとして開く」をオン](https://webkit.org/blog/17333/)にして追加してください。[ステータスバーの下にも描画](https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/SafariHTMLRef/Articles/MetaTags.html)します。OS の表示が残ることがあります。
+- **LINE ミニアプリ** は [Full 固定でモジュールモードを設定できません](https://developers.line.biz/ja/docs/line-mini-app/discover/introduction/)。[ヘッダー全体も各部品も非表示にできません](https://developers.line.biz/ja/docs/line-mini-app/discover/ui-components/)。通常の LIFF アプリは[コンソールでサイズを Full に設定](https://developers.line.biz/ja/docs/liff/registering-liff-apps/)し、その場合のみモジュールモードでアクションボタンを隠せます。
+- **LINE のトークから通常 URL を開く場合** は [LIFF ブラウザと異なり、画面サイズを指定できません](https://developers.line.biz/ja/docs/liff/differences-between-liff-browser-and-line-in-app-browser/)。[LIFF の WebView の仕様](https://developers.line.biz/ja/docs/liff/overview/)を含め、LINE 内での Fullscreen API の許可を保証する公式記載は確認できませんでした。利用できる機能だけを使い、LINE の UI を操作しません。
 
 ## 描画方式
 

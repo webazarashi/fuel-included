@@ -4,6 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
   <meta name="theme-color" content="#ffffff">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="FUEL included">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="icon" sizes="32x32" href="/favicon.ico">
   <title>FUEL included</title>
   <link rel="stylesheet" href="/src/style.css">
 </head>
@@ -31,6 +38,7 @@
     </div>
     <div id="tools">
       <button id="recover" aria-label="走りやすい位置に戻る"><!--MdReplay--></button>
+      <button id="fullscreen" hidden aria-label="全画面にする" aria-pressed="false"><!--MdFullscreen--><!--MdFullscreenExit--></button>
       <button id="sound" aria-label="消音" aria-pressed="false">
         <!--MdVolumeUp--><!--MdVolumeOff-->
       </button>
