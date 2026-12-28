@@ -41,7 +41,7 @@ Node.js と pnpm を使います。依存関係を導入済みなら、そのま
 Cloudflare の `prototyping` アカウントで Worker `fuel-included` を更新します。公開先は https://fuel-included.proto-jp.workers.dev/ です。`cf` で認証した環境で以下を順に実行します。
 
 1. `pnpm run typecheck` と `pnpm run test` を通し、`pnpm run build` で `dist/` を作ります。
-2. ローカルで下記の両描画方式と復帰を検査してから、`pnpm exec cf deploy --dry-run ./dist` で対象を確認します。`dist/` には `index.html`、ハッシュ付き JS（WebGPU 用の別チャンクを含む）・CSS、manifest、アイコン、`licenses/`、設定用の `_headers` だけを含めます。
+2. ローカルで下記の両描画方式と復帰を検査してから、`pnpm exec cf deploy --dry-run ./dist` で対象を確認します。`dist/` には `index.html`、ハッシュ付き JS（WebGPU 用の別チャンクを含む）・CSS、manifest、アイコン、共有用画像（`ogp-v1.jpg`）、`licenses/`、設定用の `_headers` だけを含めます。
 3. `pnpm run deploy` で確認済みの `dist/` を静的配信します。HTML は毎回再検証し、`/assets/` 以下は 1 年間キャッシュします。
 
 旧 URL の Worker `kouya-rider` は `legacy/static/_redirects` だけを配信し、パスとクエリを保って新 URL に 301 転送します。通常の公開では更新しません。
