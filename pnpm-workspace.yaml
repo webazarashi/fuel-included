@@ -6,3 +6,5 @@ onlyBuiltDependencies:
   - esbuild
 
 verifyDepsBeforeRun: false
+
+autoInstallPeers: false

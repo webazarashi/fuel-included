@@ -62,7 +62,7 @@ const quadIndices = [0,1,3,0,3,2]
 
 export class Effects extends Trail {
   private count=0
-  private readonly data=new Float32Array((this.dust.length+this.tracks.length+this.pebbles.length+16)*72)
+  readonly data=new Float32Array((this.dust.length+this.tracks.length+this.pebbles.length+16)*72)
   private readonly program: Program
   private readonly vao: WebGLVertexArrayObject
   private readonly buffer: WebGLBuffer
@@ -100,7 +100,7 @@ export class Effects extends Trail {
     }
   }
 
-  draw(a:Float32Array) {
+  pack(a:Float32Array) {
     this.count=this.dustInView=0
     const n=this.tracks.length
     for (let i=1;i<=n;i++) {
@@ -127,7 +127,11 @@ export class Effects extends Trail {
           .26*wind*Math.sin(Math.PI*u))
       }
     }
-    if (!this.count) return 0
+    return this.count
+  }
+
+  draw(a:Float32Array) {
+    if (!this.pack(a)) return 0
     const gl=this.gl
     gl.useProgram(this.program.handle)
     gl.bindVertexArray(this.vao)

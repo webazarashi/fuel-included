@@ -1,3 +1,4 @@
+import { Upgrade } from './upgrade'
 import { el, Hud } from './hud'
 import { bindReleaseEvents, Input, keys } from './input'
 import { Records } from './records'
@@ -7,6 +8,7 @@ import { Sound } from './sound'
 import { clamp, sites, World } from './world'
 
 const DEBUG=true
+const upgrade=new Upgrade()
 const stats=el('#stats')
 const query = new URLSearchParams(location.search)
 const landscape=matchMedia('(orientation: landscape)')
@@ -135,14 +137,14 @@ function frame(now:number) {
     sound.update(bike,controls.gas)
   }
   renderer.camera.reduced=reduced.matches
-  renderer.draw(bike,started,dt,time,hour,viewWidth,viewHeight||1)
+  renderer.draw(bike,started,dt,time,hour,viewWidth,viewHeight||1,upgrade)
   sum+=performance.now()-begin
   frames++
   if (time>=nextStats) {
     cost=sum/frames
     sum=frames=0
     nextStats=time+.4
-    if (DEBUG) stats.textContent=renderer.quality.fps+' fps  '+cost.toFixed(1)+' ms  Q'+
+    if (DEBUG) stats.textContent=upgrade.name+(upgrade.reason?'/'+upgrade.reason:'')+'  '+renderer.quality.fps+' fps  '+cost.toFixed(1)+' ms  Q'+
       renderer.quality.level+'  '+canvas.width+'×'+canvas.height
   }
   frameId=requestAnimationFrame(frame)
@@ -167,7 +169,7 @@ function inside(e:PointerEvent, pad:HTMLElement) {
 
 landscape.addEventListener('change',()=>landscape.matches?suspend():resume())
 window.addEventListener('pointerdown',e=>{
-  if (hidden || lost || !renderer || landscape.matches || e.button!==0 || (e.target as Element).closest('#tools')) return
+  if (hidden || lost || !renderer || landscape.matches || e.button!==0 || (e.target as Element).closest('#tools,#license')) return
   e.preventDefault()
   const first=!started
   start(true)
@@ -193,7 +195,7 @@ window.addEventListener('keydown',e=>{
   if (hidden || lost || !renderer || landscape.matches || e.ctrlKey || e.metaKey || e.altKey) return
   if (e.code==='KeyR' && started) { recover(); return }
   if (!keys.includes(e.code) && e.code!=='Enter') return
-  if ((e.target as Element)?.closest('#tools') && (e.code==='Enter'||e.code==='Space')) return
+  if ((e.target as Element)?.closest('#tools,#license') && (e.code==='Enter'||e.code==='Space')) return
   e.preventDefault()
   if (e.repeat) return
   start(true,e.code==='Enter')
@@ -219,6 +221,9 @@ if (DEBUG) {
   const debug={
     get position(){ return {x:bike.x,y:bike.y,z:bike.z,yaw:bike.yaw} },
     get speed(){ return bike.speed*3.6 },
+    get backend(){ return upgrade.name },
+    get gpuState(){ return upgrade.phase },
+    get fallback(){ return upgrade.reason },
     get fps(){ return renderer?.quality.fps },
     get drawCalls(){ return renderer?.calls },
     get quality(){ return renderer?.quality.level },
@@ -267,6 +272,7 @@ if (DEBUG) {
 }
 
 initGraphics()
+void upgrade.start(query.get('gpu'),window.navigator?.gpu)
 const liffId=import.meta.env.VITE_LIFF_ID?.trim()
 if (liffId) {
   void import('@line/liff').then(({default:liff})=>liff.init({liffId,withLoginOnExternalBrowser:false}))

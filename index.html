@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
-  <meta name="theme-color" content="#232634">
+  <meta name="theme-color" content="#ffffff">
   <title>FUEL included</title>
   <link rel="stylesheet" href="/src/style.css">
 </head>
@@ -11,27 +11,28 @@
   <canvas id="view" aria-label="FUEL included バイクで荒野を自由に走るゲーム"></canvas>
   <main id="overlay">
     <div id="opening">
+      <a id="license" href="./licenses/matsynth/index.html">ライセンス</a>
       <h1 aria-label="FUEL included"><strong>FUEL</strong> <span>included</span></h1>
-      <button id="start">タップで走る<svg viewBox="0 0 28 24"><path d="m3 3 8 9-8 9m12-18 8 9-8 9"/></svg></button>
+      <button id="start">タップで走る<!--MdPlayArrow--></button>
     </div>
     <div id="hud">
       <div id="speed"><strong id="kmh">0</strong> km/h<div><i id="rev"></i></div></div>
-      <div id="bearing"><svg viewBox="0 0 24 24"><path d="m12 1 9 21-9-5-9 5z"/></svg><span></span></div>
+      <div id="bearing"><!--MdNavigation--><span></span></div>
       <div id="toast" role="status"></div>
       <div id="best"></div>
       <div id="trick" role="status"></div>
       <div id="pads" aria-hidden="true">
-        <div id="steer"><span>左右にスライド</span><svg viewBox="0 0 130 50"><path d="m22 15-10 10 10 10m86-20 10 10-10 10"/></svg><i></i></div>
-        <div id="brake"><span>ブレーキ</span><svg viewBox="0 0 48 48"><path d="m12 19 12 12 12-12"/></svg></div>
-        <div id="jump"><b id="hint">長押しで高く</b><svg viewBox="0 0 48 42"><path d="M9 34h30M24 26V6m-12 12L24 6l12 12"/></svg><span>ジャンプ</span><i></i></div>
-        <div id="gas"><span>アクセル</span><svg viewBox="0 0 48 48"><path d="m10 25 14-14 14 14M10 38l14-14 14 14"/></svg></div>
+        <div id="steer"><span>左右にスライド</span><!--MdSwapHoriz--><i></i></div>
+        <div id="brake"><span>ブレーキ</span><!--MdKeyboardArrowDown--></div>
+        <div id="jump"><b id="hint">長押しで高く</b><!--MdVerticalAlignTop--><span>ジャンプ</span><i></i></div>
+        <div id="gas"><span>アクセル</span><!--MdKeyboardDoubleArrowUp--></div>
       </div>
-      
+
     </div>
     <div id="tools">
-      <button id="recover" aria-label="走りやすい位置に戻る"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 2 8M4 4v6h6"/></svg></button>
+      <button id="recover" aria-label="走りやすい位置に戻る"><!--MdReplay--></button>
       <button id="sound" aria-label="消音" aria-pressed="false">
-        <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor" stroke="none"/><path class="on" d="M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/><path class="off" d="m16 10 5 5m0-5-5 5"/></svg>
+        <!--MdVolumeUp--><!--MdVolumeOff-->
       </button>
     </div>
     <div id="stats" hidden></div>
@@ -39,5 +40,6 @@
     <div id="message" role="alert" hidden></div>
   </main>
   <script type="module" src="/src/main.ts"></script>
+  <script type="module" src="/src/font.ts"></script>
 </body>
 </html>

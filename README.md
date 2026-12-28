@@ -2,7 +2,7 @@
 
 [公開版を縦画面で開く](https://fuel-included.proto-jp.workers.dev/)
 
-赤い岩の門から、砂丘、涸れ川、台地、塩湖へ。バイクで好きな方角に走る、縦画面専用の WebGL 2 ゲームです。横向きにすると走行と音を止め、縦に戻すと再開します。PC でも縦長のウィンドウで開いてください。コース制限やゴールはありません。原点から各方向に 8 km を超えても地形を生成し続けます。
+赤い岩の門から、砂丘、涸れ川、台地、塩湖へ。バイクで好きな方角に走る、縦画面専用の Web ゲームです。横向きにすると走行と音を止め、縦に戻すと再開します。PC でも縦長のウィンドウで開いてください。コース制限やゴールはありません。原点から各方向に 8 km を超えても地形を生成し続けます。
 
 ## 起動
 
@@ -41,8 +41,10 @@ Node.js と pnpm を使います。依存関係を導入済みなら、そのま
 Cloudflare の `prototyping` アカウントで Worker `fuel-included` を更新します。公開先は https://fuel-included.proto-jp.workers.dev/ です。`cf` で認証した環境で以下を順に実行します。
 
 1. `pnpm run typecheck` と `pnpm run test` を通し、`pnpm run build` で `dist/` を作ります。
-2. `pnpm exec cf deploy --dry-run ./dist` で対象を確認します。`dist/` には `index.html`、ハッシュ付き JS・CSS、設定用の `_headers` だけを含めます。
+2. ローカルで下記の両描画方式と復帰を検査してから、`pnpm exec cf deploy --dry-run ./dist` で対象を確認します。`dist/` には `index.html`、ハッシュ付き JS（WebGPU 用の別チャンクを含む）・CSS、`licenses/`、設定用の `_headers` だけを含めます。
 3. `pnpm run deploy` で確認済みの `dist/` を静的配信します。HTML は毎回再検証し、`/assets/` 以下は 1 年間キャッシュします。
+
+旧 URL の Worker `kouya-rider` は `legacy/static/_redirects` だけを配信し、パスとクエリを保って新 URL に 301 転送します。通常の公開では更新しません。
 
 ## LINE ミニアプリとして開く
 
@@ -52,9 +54,17 @@ Cloudflare の `prototyping` アカウントで Worker `fuel-included` を更新
 
 ID がある場合だけ起動時に `@line/liff` を動的に読み込みます。描画は初期化を待ちません。外部ブラウザでの自動ログインを無効にし、アプリからログインやプロフィール取得を呼び出しません。初期化に失敗しても走行を続けられます。
 
+## 描画方式
+
+まず WebGL 2 で操作できます。`navigator.gpu` でアダプターとデバイスを取得できた場合だけ `src/gpu/device.ts` を動的に読みます。追加機能や上限の引き上げは要求しません。WGSL のコンパイル情報、5 本の非同期パイプライン、別の非表示 canvas での初回描画、GPU キュー完了とエラースコープを確認してから WebGPU に切り替えます。
+
+- `?gpu=webgl` で WebGL 2 に固定します。`?gpu=webgpu` は再試行制限を無視して WebGPU を指定します。起動や走行に問題があればどちらも安全に WebGL 2 で続行します。指定なしの場合は失敗後 24 時間、同じブラウザでの再試行を控えます。保存できないときはそのページ内だけです。
+- `window.__game.backend` は WebGL2 / WebGPU、`gpuState` は切り替え段階、`fallback` は理由です。API は非対応、WAIT は再試行待ち、ADP はアダプター、DEV はデバイス、LOAD は追加コード、PIPE はシェーダーやパイプライン、FRAME は描画、TIME はタイムアウト（準備、初回送信それぞれ 8 秒）、LOST はデバイス喪失、ERR は未捕捉の GPU エラー、SLOW は約 5 秒連続 24 fps 未満です。
+- 物理、地形の格子と三角形、視点、景物、土煙、画質調整は共通です。WebGPU は表示中の地形データを更新し、復帰時には WebGL 側が未反映の格子を再送します。バイクの状態はそのままです。安定した 30 fps を低速扱いしません。
+
 ## ブラウザ確認
 
-常に画面左上に fps、1 フレームの JS 処理時間（約 0.4 秒間の平均、GPU 完了待ちを含まない）、画質 Q0〜Q3、描画解像度を表示します。`window.__game` も有効です。両方とも `src/main.ts` の `DEBUG` を `false` にすると無効になります。URL の `?seed=sunset` で世界を指定できます。同じ `seed` は同じ地形と景物を生成します。省略時は `sunset` です。デバッグ操作だけでも走行を開始できますが、音を確認するときは最初に画面をタップしてください。
+常に画面左上に描画方式、復帰理由、fps、1 フレームの JS 処理時間（約 0.4 秒間の平均、GPU 完了待ちを含まない）、画質 Q0〜Q3、描画解像度を表示します。`window.__game` も有効です。両方とも `src/main.ts` の `DEBUG` を `false` にすると無効になります。URL の `?seed=sunset` で世界を指定できます。同じ `seed` は同じ地形と景物を生成します。省略時は `sunset` です。デバッグ操作だけでも走行を開始できますが、音を確認するときは最初に画面をタップしてください。
 
 ```js
 const g = window.__game
@@ -94,15 +104,23 @@ if (ext) {
 
 ## 実装と検証範囲
 
-- 描画は素の WebGL 2 です。拡張は不要で、影は DEPTH_COMPONENT16、ノイズは RG8 を使います。描画は最大約 104 万画素で、安定した 30 fps では画質を維持します。地形の頂点、景物のインスタンス、粒子のバッファを直接管理し、描画負荷に合わせて解像度、描画距離、粒子数を調整します。three と @types/three は依存から外しました。エンジン、風、路面音は Web Audio で合成します。
+- 最初の描画には素の WebGL 2 を使います。拡張は不要で、影は DEPTH_COMPONENT16、ノイズは RG8 を使います。描画は最大約 104 万画素で、安定した 30 fps では画質を維持します。地形の頂点、景物のインスタンス、粒子のバッファを直接管理し、描画負荷に合わせて解像度、描画距離、粒子数を調整します。three と @types/three は依存から外しました。エンジン、風、路面音は Web Audio で合成します。
 - `src/world.ts` の高さを Float32 に丸め、`src/grid.ts` から同じ値を GPU に送ります。接地点は近景の 1 m 格子と同じ対角線で三角形を補間します。8 段階の格子の境界は粗い側の頂点にそろえ、境界手前で高さを補間します。描画原点を 64 m 単位で移します。
 - バイクの運動は 1/120 秒刻みです。前後輪と進行方向の地面を調べ、小さな凹凸をサスペンションで吸収します。急斜面では低速時の駆動力を補い、崖の縁では前方の落差を見て滑空に移ります。景物への接触は演出だけに使います。
 - `pnpm run test tests/run.test.ts --reporter verbose` で 38 秒間の走行を再現できます。シードは sunset、アクセルは全開、操舵は振幅 0、+0.18、−0.18 の 3 通りで `振幅 × sin(秒数 × 0.85)`。接地率、ジャンプ数、最高速度（m/s）、走行距離（m）を出力します。
 - Vitest では地形、実際に描画に渡す頂点とインデックスから計算した接地高、遠景の連続性、物理、入力、記録、画質制御を検証します。GPU でのシェーダー実行、WebView の音声とフレームレートは実機での確認が必要です。
 - 初期転送量は、ビルド後の HTML、CSS、エントリー JS をそれぞれ Node.js の `gzipSync` の標準設定で圧縮して合計します。HTTP ヘッダーは含みません。ID 未設定時は LIFF のチャンク自体が生成されません。
 
-## 参考資料
 
-Matsynth（現 MapSynth、MPL-2.0）の README と `terrain_micro.wgsl`、`earth.wgsl`、`tools.wgsl`、`horizon_*.wgsl` は、素材を数式から組み立て、近距離に細部の計算を絞る発想の参考にしました。コードの移植はなく、地形とシェーダーは独自実装です。「風渡り」は軽量な配信とモバイルでの画面構成の参考に留め、コード、素材、文言を転用していません。
+## 素材とライセンス
 
-旧 URL の Worker `kouya-rider` は `legacy/static/_redirects` だけを配信し、パスとクエリを保って新 URL に 301 転送します。通常の公開では更新しません。
+WebGPU 版では [Matsynth の 8b407c5](https://github.com/xirtus/Matsynth/tree/8b407c5f54c63415d3c180255ff3d35b8b10f9b9/src/shaders) から以下の WGSL 関数を抜粋・改変しました。[改変後のソース](public/licenses/matsynth/material.wgsl) は [MPL-2.0](public/licenses/matsynth/LICENSE) で提供します。配布するファイルと、ビルドで読み込むソースは同一です。開始画面の「ライセンス」からも[入手できます](https://fuel-included.proto-jp.workers.dev/licenses/matsynth/)。
+
+- `terrain_micro.wgsl` の `tm_eval_sand` は風によるゆがみと分岐、`tm_aeolian_profile` の風紋を残し、小石の探索を省きました。`tm_vnoise2`、`tm_round_sparkle` などで粒ときらめきを加えます。
+- `earth.wgsl` の `earth_site` と `earth_plates` は共通のハッシュを使い、3×3 の探索一度で近い 2 点の距離差から土、塩、岩の割れ目を近似します。
+- `tools.wgsl` の `solid_corner`、`solid_noise` と `solid.wgsl` の `solid_stone` は層のうねりをメートル単位に調整し、ノイズの重ね合わせと立体的な粒の探索を減らしました。
+- ゲーム側の `src/gpu/terrain.wgsl` の `relief` が色と凹凸を計算し、画面上の微分から描画用の法線を補正します。`models.wgsl` でも岩、石門、岩柱に適用します。`tm_keep` で画素より細かい成分を弱め、画質に応じて約 27〜45 m で細部計算を打ち切ります。頂点高さは変えません。Matsynth の Rust 本体、PBR 全体や地平線処理は使いません。WebGL 2 版のシェーダーは独自実装です。
+
+UI は LINE Seed JP の使用文字だけを太さ別に Google Fonts から最初の描画後に読みます。取得できなければ端末の書体を使います。Material Design Icons（Google、Apache-2.0）は `react-icons/md`（react-icons は MIT）から Vite で使用分の図形データを抽出します。React は実行・インストールしません。ライセンスは `public/licenses/material/` にあります。
+
+「風渡り」は軽量な配信とモバイルでの画面構成の参考に留め、コード、素材、文言を転用していません。

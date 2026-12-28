@@ -1,3 +1,4 @@
+import type { Upgrade } from './upgrade'
 import { Camera } from './camera'
 import { ANCHOR_LIMIT, Grid, indices } from './grid'
 import { Effects } from './effects'
@@ -39,7 +40,7 @@ export class Quality {
   }
 }
 
-type Layer = { grid:Grid, vao:WebGLVertexArrayObject, buffer:WebGLBuffer }
+type Layer = { revision:number, uploaded:number, grid:Grid, vao:WebGLVertexArrayObject, buffer:WebGLBuffer }
 
 function anchor(layers: Layer[], bx:number, bz:number, x:number, z:number, fallback:number) {
   const distance=Math.max(Math.abs(bx-x),Math.abs(bz-z))
@@ -53,7 +54,7 @@ class Batch {
   private readonly buffer: WebGLBuffer
   private readonly size: number
   private readonly poses: Float64Array
-  private readonly visible: Float32Array
+  readonly visible: Float32Array<ArrayBuffer>
   count = 0
 
   constructor(private gl:GL, model: Mesh, capacity:number) {
@@ -80,9 +81,9 @@ class Batch {
     this.count=k
   }
 
-  draw(a:Float32Array, quality:number, layers:Layer[], b:Bike, cast:boolean, kind:Kind) {
+  pack(a:Float32Array, quality:number, layers:Layer[], b:Bike, cast:boolean, kind:Kind) {
     const wires=kind==='wires'
-    const gl=this.gl, p=this.poses, v=this.visible
+    const p=this.poses, v=this.visible
     let k=0
     for (let i=0;i<this.count;i+=6) {
       const x=p[i]-a[16], z=p[i+2]-a[17], dx=x-a[12], dz=z-a[14]
@@ -109,6 +110,11 @@ class Batch {
       const scale=wires?anchor(layers,b.x,b.z,p[i]+p[i+4],p[i+2]+37,p[i+1]+p[i+3])-y:p[i+3]
       v[k++]=x; v[k++]=y; v[k++]=z; v[k++]=scale; v[k++]=p[i+4]; v[k++]=range
     }
+    return k
+  }
+
+  draw(k:number) {
+    const gl=this.gl,v=this.visible
     if (!k) return 0
     gl.bindVertexArray(this.vao)
     gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer)
@@ -125,16 +131,21 @@ function elementBuffer(gl:GL,data:Uint16Array) {
   return {buffer,count:data.length}
 }
 
-function noiseMap(gl:GL) {
+export function grainData() {
   const bytes=new Uint8Array(256*256*2)
   for (let i=0;i<bytes.length;i++) bytes[i]=hash(i,87,513)*256
+  return bytes
+}
+
+function noiseMap(gl:GL) {
+  const bytes=grainData()
   gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RG8,256,256,0,gl.RG,gl.UNSIGNED_BYTE,bytes)
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
 }
 
-const shadowSize=768
+export const shadowSize=768
 function shadowMap(gl:GL) {
   const fb=gl.createFramebuffer()!
   gl.bindFramebuffer(gl.FRAMEBUFFER,fb)
@@ -157,7 +168,12 @@ function shadowMap(gl:GL) {
   return fb
 }
 
+export function gridMeshes() {
+  return [indices(),indices(0,0),indices(1,0),indices(0,1),indices(1,1)]
+}
+
 export class Renderer {
+  readonly motion=new Float32Array(12)
   readonly camera = new Camera()
   readonly quality = new Quality()
   readonly effects: Effects
@@ -169,10 +185,10 @@ export class Renderer {
   private readonly object: Program
   private readonly cast: Program
   private readonly shadows: WebGLFramebuffer
-  private readonly layers
+  readonly layers
   private readonly meshes
-  private readonly batches:Record<Kind,Batch>
-  private readonly kinds: Kind[]
+  readonly batches:Record<Kind,Batch>
+  readonly kinds: Kind[]
   private readonly bikeVAO:WebGLVertexArrayObject
   private readonly bikeCount:number
   private lastX=Infinity
@@ -195,12 +211,12 @@ export class Renderer {
     gl.bindBufferBase(gl.UNIFORM_BUFFER,0,this.uniform)
     noiseMap(gl)
     gl.bindVertexArray(null)
-    this.meshes=[indices(),indices(0,0),indices(1,0),indices(0,1),indices(1,1)].map(a=>elementBuffer(gl,a))
+    this.meshes=gridMeshes().map(a=>elementBuffer(gl,a))
     this.layers=Array.from({length:8},(_,i)=>{
       const grid=new Grid(1<<i), buffer=gl.createBuffer()!
       const vao=layout(gl,buffer,[4,4,3])
       gl.bufferData(gl.ARRAY_BUFFER,grid.data.byteLength,gl.DYNAMIC_DRAW)
-      return {grid,buffer,vao}
+      return {grid,buffer,vao,revision:0,uploaded:-1}
     })
     const bike=motorcycle()
     this.bikeVAO=layout(gl,gl.createBuffer()!,[3,3,3,1])
@@ -225,15 +241,28 @@ export class Renderer {
   private place = (k:Kind,x:number,y:number,z:number,s:number,r:number,f:number) =>
     this.batches[k].add(x,y,z,s,r,f)
 
+  cut(i:number) {
+    const grid=this.layers[i].grid, inner=this.layers[i-1]?.grid
+    return inner?1+(inner.x-grid.x)/grid.step+2*(inner.z-grid.z)/grid.step:0
+  }
+
+  pack(kind:Kind, b:Bike, cast:boolean) {
+    return this.batches[kind].pack(this.camera.data,this.detail,this.layers,b,cast,kind)
+  }
+
   private ground() {
     const gl=this.gl, a=this.camera.data, l=this.land.loc('grid')
     gl.useProgram(this.land.handle)
     for (let i=0;i<this.layers.length;i++) {
       const {grid,vao}=this.layers[i], d=grid.step
       if (i && d*15>this.quality.far+10) break
-      const inner=this.layers[i-1]?.grid
-      const cut=inner?1+(inner.x-grid.x)/d+2*(inner.z-grid.z)/d:0
-      const mesh=this.meshes[cut]
+      const mesh=this.meshes[this.cut(i)]
+      const layer=this.layers[i]
+      if (layer.uploaded!==layer.revision) {
+        gl.bindBuffer(gl.ARRAY_BUFFER,layer.buffer)
+        gl.bufferSubData(gl.ARRAY_BUFFER,0,grid.data)
+        layer.uploaded=layer.revision
+      }
       gl.uniform3f(l,grid.x-a[16],grid.z-a[17],d)
       gl.bindVertexArray(vao)
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,mesh.buffer)
@@ -245,21 +274,19 @@ export class Renderer {
   private objects(b:Bike,cast:boolean) {
     const gl=this.gl, program=cast?this.cast:this.object
     gl.useProgram(program.handle)
-    const stunt=b.stunts
-    const tilt=stunt.wobble*.5*Math.sin(stunt.wobble*24)+1.17*Math.sin(stunt.crash*Math.PI/.49)
-    gl.uniform4f(program.loc('ride'),b.yaw,b.pitch,b.lean+tilt,b.suspension)
-    gl.uniform3f(program.loc('wheel'),b.wheel,b.steer*.31-b.slide*.44,stunt.tuck)
-    gl.uniform4fv(program.loc('spin'),stunt.rotation)
+    gl.uniform4fv(program.loc('ride'),this.motion,0,4)
+    gl.uniform3fv(program.loc('wheel'),this.motion,4,3)
+    gl.uniform4fv(program.loc('spin'),this.motion,8,4)
     gl.bindVertexArray(this.bikeVAO)
     gl.drawArrays(gl.TRIANGLES,0,this.bikeCount)
     this.calls++
     for (let i=0;i<this.kinds.length;i++) {
       const kind=this.kinds[i]
-      this.calls+=this.batches[kind].draw(this.camera.data,this.detail,this.layers,b,cast,kind)
+      this.calls+=this.batches[kind].draw(this.pack(kind,b,cast))
     }
   }
 
-  draw(b:Bike,started:boolean,dt:number,time:number,hour:number,w:number,h:number) {
+  draw(b:Bike,started:boolean,dt:number,time:number,hour:number,w:number,h:number,upgrade?:Upgrade) {
     const gl=this.gl, canvas=gl.canvas as HTMLCanvasElement, q=this.quality
     const ratio=q.ratio(w,h,devicePixelRatio)
     const width=Math.max(1,Math.round(w*ratio)), height=Math.max(1,Math.round(h*ratio))
@@ -268,15 +295,15 @@ export class Renderer {
     }
     this.camera.update(b,w/h,started,dt,time,hour,q.far)
     const a=this.camera.data
-    gl.bindBuffer(gl.UNIFORM_BUFFER,this.uniform)
-    gl.bufferSubData(gl.UNIFORM_BUFFER,0,a)
+    const st=b.stunts, m=this.motion
+    m[0]=b.yaw; m[1]=b.pitch
+    m[2]=b.lean+st.wobble*.5*Math.sin(st.wobble*24)+1.17*Math.sin(st.crash*Math.PI/.49)
+    m[3]=b.suspension; m[4]=b.wheel; m[5]=b.steer*.31-b.slide*.44; m[6]=st.tuck
+    m[7]=q.amount
+    m.set(st.rotation,8)
     this.calls=0
-    for (let i=0;i<this.layers.length;i++) {
-      const {grid,buffer}=this.layers[i]
-      if (grid.update(b.world,b.x,b.z)) {
-        gl.bindBuffer(gl.ARRAY_BUFFER,buffer)
-        gl.bufferSubData(gl.ARRAY_BUFFER,0,grid.data)
-      }
+    for (const layer of this.layers) {
+      if (layer.grid.update(b.world,b.x,b.z)) layer.revision++
     }
     if (Math.abs(this.lastX-b.x)>21 || Math.abs(this.lastZ-b.z)>21) {
       this.lastX=b.x; this.lastZ=b.z
@@ -284,6 +311,9 @@ export class Renderer {
       populate(b.world,b.x,b.z,this.place)
     }
     this.detail=mix(this.detail,q.amount,Math.min(dt,1))
+    if (upgrade?.draw(this,b,width,height,dt)) return
+    gl.bindBuffer(gl.UNIFORM_BUFFER,this.uniform)
+    gl.bufferSubData(gl.UNIFORM_BUFFER,0,a)
     if (a[23]>.02) {
       gl.bindFramebuffer(gl.FRAMEBUFFER,this.shadows)
       gl.viewport(0,0,shadowSize,shadowSize)

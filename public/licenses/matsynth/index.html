@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FUEL included のライセンス</title>
+<style>
+:root{color-scheme:only light;--text:#111;--bg:#fff;--link:#057a35;--line:#edeef0}
+body{max-width:38em;margin:auto;padding:max(24px,env(safe-area-inset-top)) 16px max(34px,env(safe-area-inset-bottom));font:15px/1.6 'LINE Seed JP',-apple-system,'Hiragino Sans','Noto Sans JP',sans-serif;color:var(--text);background:var(--bg)}
+a{color:var(--link);display:flex;align-items:center;min-height:44px;border-bottom:1px solid var(--line)}
+a:active{opacity:.7}a:focus-visible{outline:2px solid var(--link)}h1,h2{line-height:1.4;margin:0 0 16px}h1{font-size:24px}h2{font-size:18px;margin-top:24px}
+</style>
+<h1>ライセンス</h1>
+<h2>Matsynth</h2>
+<p>FUEL included の WebGPU 版は、素材を描く WGSL の一部を改変して使っています。改変した部分を含む以下のファイルは Mozilla Public License 2.0 の対象です。</p>
+<a href="material.wgsl" download>改変したソースコード（WGSL）</a>
+<a href="LICENSE" download>Mozilla Public License 2.0 全文</a>
+<a href="https://github.com/xirtus/Matsynth/tree/8b407c5f54c63415d3c180255ff3d35b8b10f9b9">Matsynth の元のコード</a>
+<h2>Material Design Icons</h2>
+<p>Google の Material Design Icons を react-icons/md から取り出して使っています。</p>
+<a href="../material/LICENSE" download>Apache License 2.0 全文</a>
+<a href="../material/react-icons.txt">react-icons の MIT ライセンス</a>
+<h2>LINE Seed JP</h2>
+<a href="https://github.com/google/fonts/blob/main/ofl/lineseedjp/OFL.txt">SIL Open Font License 1.1</a>
+<p><a href="../../">ゲームに戻る</a></p>
+<script>
+const font=document.createElement('link')
+font.rel='stylesheet'
+font.href='https://fonts.googleapis.com/css2?family=LINE+Seed+JP:wght@400;700&display=swap&text='+encodeURIComponent([...new Set(document.body.innerText)].join(''))
+document.head.append(font)
+</script>
+</html>
